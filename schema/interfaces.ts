@@ -136,8 +136,11 @@ export interface YearlyTrendRecord {
   existing: number;
   rejoin: number;
   total_inspections: number;
+  inspection_count: number;
   compliant_count: number;
-  compliance_rate: number; // e.g. 100.0%
+  organic_count: number;
+  compliance_rate: number;
+  organic_rate: number;
   total_area_ha: number;
   planted_area_ha: number;
   fallow_area_ha: number;
@@ -167,7 +170,9 @@ export interface SiteYearRecord {
   existing: number;
   rejoin: number;
   compliance_rate: number;
+  organic_rate: number;
   compliant_count: number;
+  organic_count: number;
   inspection_count: number;
   total_area_ha: number;
   planted_area_ha: number;
@@ -183,7 +188,9 @@ export interface SiteYearRecord {
   purch_kg: number;
   purch_riel: number;
   purch_amount_riel: number;
+  purch_n: number;
   avg_yield_kg_ha: number;
+  avg_price_riel_kg: number;
   cert: Record<string, number>;
   land_sit: Record<string, number>;
   land_own: Record<string, number>;
@@ -226,13 +233,60 @@ export interface QualityRecord {
   total_records: number;
 }
 
+export interface QualityCubeCell {
+  n: number;
+  grades: Record<string, number>;
+  colors: Record<string, number>;
+  moist_sum: number;
+  moist_n: number;
+  good_sum: number;
+  good_n: number;
+  broken_sum: number;
+  broken_n: number;
+  imp_sum: number;
+  imp_n: number;
+  husk_sum: number;
+  husk_n: number;
+  price_grade: Record<string, [number, number]>;
+}
+
 export interface FarmerYearlyHistory {
   cert: string;
+  certs: string[];
+  insp: number;
+  comp: number;
+  compliant: boolean;
   area_ha: number;
   planted_ha: number;
-  compliant: boolean;
+  fallow_ha: number;
+  other_ha: number;
   prod_kg: number;
+  purch_kg: number;
   purch_riel: number;
+}
+
+export interface DataQualityWarning {
+  severity: 'info' | 'warn';
+  table: string;
+  message: string;
+}
+
+export interface DataQualityReport {
+  orphan_uids_count: number;
+  orphan_uids_resolved: number;
+  orphan_uids_unresolved: number;
+  sell_consume_duplicated: boolean;
+  has_non_compliant: boolean;
+  compliant_explicit_yes: number;
+  compliant_explicit_no: number;
+  compliant_unrecorded: number;
+  gender_recorded_count: number;
+  gender_total_count: number;
+  quality_zero_excluded: number;
+  outlier_plots: number;
+  outlier_threshings: number;
+  land_survey_start_year: string;
+  warnings: DataQualityWarning[];
 }
 
 export interface FarmerProfileRecord {
@@ -291,22 +345,29 @@ export interface DashboardState {
 export interface DashboardData {
   meta: {
     generated_at: string;
+    source: 'preloaded' | 'csv_upload' | 'database';
+    source_files: Record<string, { filename: string; rows: number }>;
     years: string[];
     latest_year: string;
     record_counts: Record<string, number>;
+    data_quality: DataQualityReport;
   };
   overall_kpis: Record<string, number>;
   yearly_trend: YearlyTrendRecord[];
   site_year: Record<string, Record<string, SiteYearRecord>>;
+  site_year_cert: Record<string, Record<string, Record<string, SiteYearRecord>>>;
   village_stats: VillageStatRecord[];
   village_by_year: Record<string, Record<string, VillageYearData>>;
   quality_by_year: Record<string, QualityRecord>;
   quality_by_site_year: Record<string, Record<string, QualityRecord>>;
+  quality_cube: Record<string, Record<string, Record<string, QualityCubeCell>>>;
   farmer_cohort: Record<string, Record<string, number>>;
   variety_year: Record<string, Record<string, { kg: number; riel: number; n: number; avg_price: number }>>;
   variety_site_year: Record<string, Record<string, Record<string, { kg: number; riel: number; n: number; avg_price: number }>>>;
+  variety_cube: Record<string, Record<string, Record<string, Record<string, { kg: number; riel: number; n: number; avg_price: number }>>>>;
   farmer_records: FarmerProfileRecord[];
   site_summary: Record<string, SiteSummaryRecord>;
+  site_coords: Record<string, { name: string; lat: number; lng: number }>;
   dimensions: {
     sites: DimSite[];
     villages: DimVillage[];

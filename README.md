@@ -37,10 +37,11 @@ farm_data_dashboard/
     ├── css/
     │   └── dashboard.css           # Glassmorphism UI design system, themes, and layout
     ├── js/
+    │   ├── csv_engine.js           # In-browser CSV parser, validator, compiler & IndexedDB cache
     │   ├── data.js                 # Reactive data access, dynamic slicing, and aggregations
     │   ├── charts.js               # Chart.js visualizations, palettes, and canvas renderers
     │   ├── views.js                # Dynamic tab views, KPI grids, insights, and tables
-    │   └── app.js                  # App router, filter controller, Leaflet map, and modal
+    │   └── app.js                  # App router, filter controller, Leaflet map, modal & CSV UI
     └── lib/                        # Local vendor dependencies (zero external CDN needed)
         ├── chart.umd.min.js        # Chart.js v4 (UMD)
         ├── leaflet.js              # Leaflet Map library
@@ -133,31 +134,46 @@ $$\text{Retention Rate (Cohort } C\text{, Year } Y\text{)} = \left( \frac{\text{
 
 ---
 
-## 🗺️ Rebuilt Features & Interactive Capabilities
+## 📤 Browser-Side CSV Upload Workflow (Current Primary Data Source)
 
-1. **Fully Reactive Topbar Filters**:
-   - Multi-select Year, Site, and Certification dropdowns with instant visual badge status (`All`, `None`, count).
-   - Entire filter row is clickable for effortless toggling.
-   - Built-in "Select All" and "Clear" header actions in every dropdown.
-   - Global Certification filter dynamically updates records and views.
+Users can load or update datasets directly from the browser without running Python or connecting to a database:
 
-2. **Farmer Cohort Retention Heatmap**:
-   - Rebuilt dynamic cohort matrix tracking farmer retention percentages across all seasons from 2019 to 2025.
-   - Slices dynamically when filtering by site.
+1. Click **CSV Data** in the top navigation bar (or **Upload CSV Files** on the empty state screen).
+2. Drag and drop one or more CSV files (`dim_site.csv`, `dim_village.csv`, `dim_farmer.csv`, `fact_plot_inspection.csv`, `fact_threshing.csv`, `fact_purchase.csv`, `fact_quality_spec.csv`, etc.). Legacy filenames and custom exports are auto-detected via column headers.
+3. Review the **CSV Table Checklist** and **Data Quality & Validation Report** (which highlights resolved orphan UIDs, duplicated columns, unmeasured zeros, and outlier checks).
+4. Click **Apply Uploaded CSVs** to compile and refresh all 8 tabs immediately. Uploaded data persists locally via IndexedDB until you click **Reset to Preloaded**, or you can click **Export `dashboard_data.js`** to download the compiled bundle.
 
-3. **Interactive Leaflet Geography Map**:
-   - Scaled circle markers indicating site size.
-   - Auto-resizing with `invalidateSize()` to prevent distorted tiles.
-   - Dynamic site detail panel with area progress bar, village directory, and historical farmer sparkline.
+Once PostgreSQL is verified and ready, the frontend `Data.init(DashboardData)` contract (`schema/interfaces.ts`) stays unchanged — simply fetch the compiled payload from a backend API endpoint instead of CSVs.
 
-4. **Farmer Records Directory & Modal Dossier**:
-   - Instant text search across Farmer UID, Family ID, Site, Village, and Certifications.
-   - Sortable columns (ascending/descending) with pagination.
-   - Rich Profile Modal displaying cumulative production, payout, land breakdown, varieties, and a detailed year-by-year inspection history timeline.
-   - Closes with the 'X' button, by clicking the backdrop overlay, or by pressing `Escape`.
-   - Export to CSV with UTF-8 BOM encoding.
+---
 
-5. **Fixed Charts & Indicators**:
-   - **Paddy Split**: Stacked bars displaying Sold vs Consumed vs Seeds Kept in Metric Tons.
-   - **Threshing Method**: Clean doughnut chart of Machine vs Hand harvesting with percentage tooltips.
-   - **Quality Analytics**: Grade distributions, grain quality trends, average moisture trend, and cleaned grain color labels.
+## 🗺️ Verified Features & Interactive Capabilities
+
+1. **Fully Reactive Topbar Filters (All 8 Tabs)**:
+   - Multi-select **Year**, **Site**, and **Certification** dropdowns with `Select All` / `Clear`, full-row clickability, and instant visual badge counts (`All`, `None`, count).
+   - Year, Site, **and** Certification filters dynamically recalculate all KPIs, charts, maps, cohorts, and farmer records via `site_year_cert`, `quality_cube`, `variety_cube`, and per-year farmer history.
+
+2. **Farmer Analytics & Cohort Retention Heatmap**:
+   - Exact deduplicated farmer counts across any selected period, site, and certification.
+   - Top 15 Villages ranked accurately by unique farmer count.
+   - Gender Distribution displaying recorded Female vs Male share with explicit recording coverage.
+   - Dynamic Cohort Retention matrix reactive to Site and Certification filters.
+
+3. **Production & Market Analytics**:
+   - **Production vs. Planted Area**: Aligns directly with the `prod_kg / planted_area_ha` yield formula.
+   - **Production Disposition**: Automatically detects when `fact_threshing.csv` duplicates `sell` and `consume` columns, switching to verified **Program Purchased vs. Seeds Kept vs. Household/Other Retained**.
+   - **Threshing Method by Year**: Stacked yearly trend showing mechanization adoption.
+   - **Market Capture Rate & Gross/Net Pricing**: Tracks both net farmer payouts and gross market unit prices by year, site, and variety.
+
+4. **Record-Weighted Quality Analytics**:
+   - **Grade Distribution**: True 100% stacked bar showing grade composition across seasons with exact record counts in tooltips.
+   - **Grain Quality & Moisture**: Record-weighted averages excluding unmeasured `(0%, 0%)` rows.
+   - **Grain Color**: Repairs double-encoded Khmer mojibake and typos into clean categories (`Good`, `Medium`, `Slightly Dull`, `Dark`, `Not Recorded`).
+   - **Price by Grade**: Record-weighted ladder across graded lots (`A1`–`B`).
+
+5. **Interactive Leaflet Geography Map**:
+   - Free zero-API-key **Esri World Dark Gray Canvas** basemap with place-label overlay.
+   - Scaled site markers, reactive site detail sidebar with farmland breakdown, village directory, filtered sparkline, and **Site Comparison — Farmers & Yield**.
+
+6. **Farmer Records Directory & Modal Dossier**:
+   - Period-scoped stats matching active Year/Certification filters, instant search, column sorting, pagination, reliable UTF-8 Blob CSV export, and a Profile Modal with year-by-year history cards.

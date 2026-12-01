@@ -1,42 +1,56 @@
 /* ============================================================
-   views.js  —  Tab-specific rendering and updates
+   views.js  —  Tab-specific KPI, chart, insight, and matrix views
    ============================================================ */
 
 var Views = (function () {
   'use strict';
 
-  // ── Helper: Render KPI Grid ──────────────────────────────────
-  function renderKPICard(targetEl, kpis) {
+  function formatPeriodRange(state) {
+    var yrs = Array.from(state.years || []).sort();
+    if (!yrs.length) return 'No Years';
+    return yrs.length === 1 ? yrs[0] : (yrs[0] + '–' + yrs[yrs.length - 1]);
+  }
+
+  function setCardHeader(canvasId, newTitle, newBadge) {
+    var el = document.getElementById(canvasId);
+    if (!el) return;
+    var card = el.closest('.chart-card');
+    if (!card) return;
+    if (newTitle) {
+      var h3 = card.querySelector('.chart-header h3');
+      if (h3) h3.textContent = newTitle;
+    }
+    if (newBadge) {
+      var badge = card.querySelector('.chart-header .chart-badge');
+      if (badge) badge.textContent = newBadge;
+    }
+  }
+
+  function renderKPICards(targetEl, items) {
     if (!targetEl) return;
     targetEl.innerHTML = '';
 
-    var list = [
-      { key: 'farmers', label: 'Active Farmers', fmt: Data.numFmt, cls: 'green' },
-      { key: 'prod_kg', label: 'Paddy Production', fmt: Data.kgFmt, cls: 'teal' },
-      { key: 'purch_riel', label: 'Program Revenue', fmt: Data.rielFmt, cls: 'gold' },
-      { key: 'compliance', label: 'Compliance Rate', fmt: Data.pctFmt, cls: 'blue', isPoints: true }
-    ];
-
-    list.forEach(function (item) {
-      var k = kpis[item.key] || { val: 0, chg: null };
+    items.forEach(function (it) {
       var card = document.createElement('div');
-      card.className = 'kpi-card ' + item.cls;
+      card.className = 'kpi-card ' + (it.cls || 'green');
 
       var chgHtml = '';
-      if (k.chg !== null && k.chg !== undefined) {
-        var sign = k.chg >= 0 ? '+' : '';
-        var suffix = item.isPoints ? ' pp' : '%';
-        var isUp = k.chg >= 0;
+      if (it.chg !== null && it.chg !== undefined) {
+        var sign = it.chg >= 0 ? '+' : '';
+        var suffix = it.isPoints ? ' pp' : '%';
+        var isUp = it.chg >= 0;
         chgHtml = '<span class="kpi-change ' + (isUp ? 'up' : 'down') + '">' +
-          (isUp ? '▲' : '▼') + ' ' + sign + k.chg + suffix + '</span>';
+          (isUp ? '▲' : '▼') + ' ' + sign + it.chg + suffix + '</span>';
+      } else if (it.badgeText) {
+        chgHtml = '<span class="kpi-change flat">' + it.badgeText + '</span>';
       } else {
         chgHtml = '<span class="kpi-change flat">YoY —</span>';
       }
 
       card.innerHTML =
-        '<div class="kpi-label">' + item.label + '</div>' +
-        '<div class="kpi-value">' + item.fmt(k.val) + '</div>' +
-        '<div class="kpi-footer">' + chgHtml + '<span class="kpi-sub">vs prior period</span></div>';
+        '<div class="kpi-label">' + it.label + '</div>' +
+        '<div class="kpi-value">' + it.fmt(it.val) + '</div>' +
+        '<div class="kpi-footer">' + chgHtml + '<span class="kpi-sub">' + (it.sub || '') + '</span></div>';
 
       targetEl.appendChild(card);
     });
@@ -48,24 +62,51 @@ var Views = (function () {
     var trend = Data.getAggYearly(state);
     var certCounts = Data.getCertDist(state);
     var siteTotals = Data.getSiteTotals(state);
+    var dq = Data.getDataQuality();
+    var subLbl = kpis.prev_year ? (kpis.year + ' vs ' + kpis.prev_year) : ('Year ' + kpis.year);
 
-    // KPIs
-    renderKPICard(document.getElementById('kpi-overview'), kpis);
+    var fourthMetric = dq.has_non_compliant
+      ? {
+          val: kpis.compliance ? kpis.compliance.val : 0,
+          chg: kpis.compliance ? kpis.compliance.chg : null,
+          isPoints: true,
+          label: 'Compliance Rate',
+          fmt: Data.pctFmt,
+          cls: 'blue',
+          sub: subLbl,
+        }
+      : {
+          val: kpis.organic_rate ? kpis.organic_rate.val : 0,
+          chg: kpis.organic_rate ? kpis.organic_rate.chg : null,
+          isPoints: true,
+          label: 'Full Organic Share',
+          fmt: Data.pctFmt,
+          cls: 'blue',
+          sub: subLbl,
+        };
 
-    // Charts
+    renderKPICards(document.getElementById('kpi-overview'), [
+      { val: kpis.farmers.val,    chg: kpis.farmers.chg,    label: 'Active Farmers',    fmt: Data.numFmt,  cls: 'green', sub: subLbl },
+      { val: kpis.prod_kg.val,    chg: kpis.prod_kg.chg,    label: 'Paddy Production',  fmt: Data.kgFmt,   cls: 'teal',  sub: subLbl },
+      { val: kpis.purch_riel.val, chg: kpis.purch_riel.chg, label: 'Net Farmer Payout', fmt: Data.rielFmt, cls: 'gold',  sub: subLbl },
+      fourthMetric,
+    ]);
+
+    setCardHeader('chart-cert-doughnut', null, kpis.year && kpis.year !== '—' ? ('Year ' + kpis.year) : 'Latest Year');
+
     Charts.renderFarmerGrowth('chart-farmer-growth', trend);
     Charts.renderProductionTrend('chart-production-trend', trend);
     Charts.renderPurchaseTrend('chart-purchase-trend', trend);
     Charts.renderCertDoughnut('chart-cert-doughnut', certCounts);
     Charts.renderSiteRadar('chart-site-radar', siteTotals);
 
-    // Dynamic Insights Text
+    // Dynamic Insights Panel
     var insights = Data.generateInsights(state);
     var ip = document.getElementById('insights-overview');
     if (ip) {
       ip.innerHTML = '';
       if (!insights.length) {
-        ip.innerHTML = '<div class="insight-item"><div class="insight-text"><div class="insight-title">No Insights Available</div><div class="insight-body">Select at least two years and one site to view historical trend comparisons.</div></div></div>';
+        ip.innerHTML = '<div class="insight-item"><div class="insight-text"><div class="insight-title">No Data Selected</div><div class="insight-body">Select at least one year, site, and certification to view program insights.</div></div></div>';
       } else {
         insights.forEach(function (ins) {
           var item = document.createElement('div');
@@ -89,46 +130,46 @@ var Views = (function () {
     var siteYearData = Data.getSiteYearData(state);
     var vills = Data.getVillageStats(state);
     var records = Data.getFarmerRecords(state, '', '', '', '');
+    var overallKpis = Data.getOverallKPIs(state);
+    var periodLbl = formatPeriodRange(state);
+    var subLbl = kpis.prev_year ? (kpis.year + ' vs ' + kpis.prev_year) : ('Year ' + kpis.year);
 
-    // Farmers KPI
-    if (document.getElementById('kpi-farmers')) {
-      var targetEl = document.getElementById('kpi-farmers');
-      targetEl.innerHTML = '';
+    var totalNew = trend.reduce(function (a, b) { return a + (b.new || 0); }, 0);
+    var femaleCnt = 0, maleCnt = 0;
+    records.forEach(function (f) {
+      if (f.gender === 'Female') femaleCnt++;
+      else if (f.gender === 'Male') maleCnt++;
+    });
+    var recordedGender = femaleCnt + maleCnt;
+    var femalePct = recordedGender ? (femaleCnt / recordedGender * 100) : null;
 
-      var totalNew = trend.reduce(function (a, b) { return a + (b.new || 0); }, 0);
-      var overallKpis = Data.getOverallKPIs(state);
+    renderKPICards(document.getElementById('kpi-farmers'), [
+      { val: kpis.farmers.val, chg: kpis.farmers.chg, label: 'Active Farmers (' + kpis.year + ')', fmt: Data.numFmt, cls: 'green', sub: subLbl },
+      { val: totalNew, chg: null, badgeText: periodLbl, label: 'New Registrations', fmt: Data.numFmt, cls: 'teal', sub: 'Across selected years' },
+      { val: overallKpis.total_farmers, chg: null, badgeText: periodLbl, label: 'Unique Farmers', fmt: Data.numFmt, cls: 'blue', sub: 'Deduplicated total' },
+      {
+        val: femalePct,
+        chg: null,
+        badgeText: recordedGender ? (recordedGender.toLocaleString() + ' recorded') : 'Unrecorded',
+        label: 'Female Share (Recorded)',
+        fmt: Data.pctFmt,
+        cls: 'purple',
+        sub: recordedGender ? (femaleCnt.toLocaleString() + ' F / ' + maleCnt.toLocaleString() + ' M') : 'No gender data in selection'
+      },
+    ]);
 
-      var items = [
-        { val: kpis.farmers ? kpis.farmers.val : 0, chg: kpis.farmers ? kpis.farmers.chg : null, label: 'Active Farmers', fmt: Data.numFmt, cls: 'green', isYoY: true },
-        { val: totalNew, label: 'Total New Registrations', fmt: Data.numFmt, cls: 'teal', isYoY: false },
-        { val: overallKpis.total_farmers, label: 'Total Farmer Registry', fmt: Data.numFmt, cls: 'blue', isYoY: false }
-      ];
+    setCardHeader('chart-top-villages-farmers', null, periodLbl);
+    setCardHeader(
+      'chart-gender',
+      null,
+      recordedGender ? (recordedGender.toLocaleString() + ' / ' + records.length.toLocaleString() + ' Recorded') : 'Unrecorded'
+    );
 
-      items.forEach(function (it) {
-        var card = document.createElement('div');
-        card.className = 'kpi-card ' + it.cls;
-        var chg = '';
-        var subText = 'Across active years';
-        if (it.isYoY && it.chg !== null && it.chg !== undefined) {
-          var isUp = it.chg >= 0;
-          chg = '<span class="kpi-change ' + (isUp ? 'up' : 'down') + '">' + (isUp ? '▲' : '▼') + ' ' + (isUp ? '+' : '') + it.chg + '%</span>';
-          subText = 'vs prior period';
-        }
-        card.innerHTML =
-          '<div class="kpi-label">' + it.label + '</div>' +
-          '<div class="kpi-value">' + it.fmt(it.val) + '</div>' +
-          '<div class="kpi-footer">' + chg + '<span class="kpi-sub">' + subText + '</span></div>';
-        targetEl.appendChild(card);
-      });
-    }
-
-    // Charts
     Charts.renderFarmerStatus('chart-farmer-status', trend);
     Charts.renderFarmersBySite('chart-farmers-by-site', siteYearData, Array.from(state.years).sort());
     Charts.renderTopVillagesFarmers('chart-top-villages-farmers', vills);
-    Charts.renderGender('chart-gender', records, state);
+    Charts.renderGender('chart-gender', records);
 
-    // Cohort Matrix Table (site reactive)
     renderCohortMatrix(state);
   }
 
@@ -149,18 +190,20 @@ var Views = (function () {
     var table = document.createElement('table');
     table.className = 'cohort-table';
 
-    var thead = '<thead><tr><th class="row-header">Cohort (Join Year)</th><th>Size</th>';
+    var thead = '<thead><tr><th class="row-header">Cohort (Join Year)</th><th>Cohort Size</th>';
     activeYears.forEach(function (y) {
-      thead += '<th>Year ' + y + '</th>';
+      thead += '<th>' + y + '</th>';
     });
     thead += '</tr></thead>';
     table.innerHTML = thead;
 
     var tbody = document.createElement('tbody');
+    var rowCount = 0;
     joinYears.forEach(function (jy) {
       var sizes = cohort[jy] || {};
       var size = sizes[jy] || 0;
       if (!size) return;
+      rowCount++;
 
       var tr = document.createElement('tr');
       tr.innerHTML = '<td class="row-header fw-600">Cohort ' + jy + '</td><td class="fw-700">' + size.toLocaleString() + '</td>';
@@ -171,13 +214,19 @@ var Views = (function () {
         } else {
           var count = sizes[ay] || 0;
           var pctVal = size ? Math.round(count / size * 100) : 0;
-          var heat = 'rgba(0, 212, 168, ' + (pctVal / 100 * 0.85 + 0.15) + ')';
-          var textCol = pctVal > 45 ? '#07091A' : '#E8EDF5';
+          var clamped = Math.min(100, pctVal);
+          var heat = 'rgba(0, 212, 168, ' + (clamped / 100 * 0.82 + 0.14) + ')';
+          var textCol = clamped > 45 ? '#07091A' : '#E8EDF5';
           tr.innerHTML += '<td><span class="retention-cell" style="background:' + heat + ';color:' + textCol + '">' + count.toLocaleString() + ' (' + pctVal + '%)</span></td>';
         }
       });
       tbody.appendChild(tr);
     });
+
+    if (!rowCount) {
+      wrapper.innerHTML = '<div class="empty-state" style="padding:40px; text-align:center; color:var(--text-2);">No cohort retention data available for current filter selection.</div>';
+      return;
+    }
 
     table.appendChild(tbody);
     wrapper.appendChild(table);
@@ -189,37 +238,28 @@ var Views = (function () {
     var trend = Data.getAggYearly(state);
     var siteYearData = Data.getSiteYearData(state);
     var vills = Data.getVillageStats(state);
+    var dq = Data.getDataQuality();
+    var subLbl = kpis.prev_year ? (kpis.year + ' vs ' + kpis.prev_year) : ('Year ' + kpis.year);
+    var periodLbl = formatPeriodRange(state);
 
-    if (document.getElementById('kpi-production')) {
-      var targetEl = document.getElementById('kpi-production');
-      targetEl.innerHTML = '';
+    renderKPICards(document.getElementById('kpi-production'), [
+      { val: kpis.prod_kg.val, chg: kpis.prod_kg.chg, label: 'Paddy Production (' + kpis.year + ')', fmt: Data.kgFmt, cls: 'teal', sub: subLbl },
+      { val: kpis.avg_yield.val, chg: kpis.avg_yield.chg, label: 'Avg Yield / Planted Ha', fmt: function (n) { return Data.numFmt(n, 1) + ' Kg/Ha'; }, cls: 'green', sub: subLbl },
+      { val: kpis.planted_area_ha.val, chg: kpis.planted_area_ha.chg, label: 'Planted Farmland', fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'blue', sub: subLbl },
+      { val: kpis.capture_rate.val, chg: kpis.capture_rate.chg, isPoints: true, label: 'Program Capture Rate', fmt: Data.pctFmt, cls: 'gold', sub: 'Purchased / Produced' },
+    ]);
 
-      var items = [
-        { val: kpis.prod_kg ? kpis.prod_kg.val : 0, chg: kpis.prod_kg ? kpis.prod_kg.chg : null, label: 'Total Production', fmt: Data.kgFmt, cls: 'teal' },
-        { val: kpis.avg_yield ? kpis.avg_yield.val : 0, chg: kpis.avg_yield ? kpis.avg_yield.chg : null, label: 'Avg Yield per Hectare', fmt: function (n) { return Data.numFmt(n, 1) + ' Kg/Ha'; }, cls: 'green' },
-        { val: kpis.planted_area_ha ? kpis.planted_area_ha.val : 0, chg: kpis.planted_area_ha ? kpis.planted_area_ha.chg : null, label: 'Cultivated Farmland', fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'blue' }
-      ];
-
-      items.forEach(function (it) {
-        var card = document.createElement('div');
-        card.className = 'kpi-card ' + it.cls;
-        var chg = '';
-        if (it.chg !== null && it.chg !== undefined) {
-          var isUp = it.chg >= 0;
-          chg = '<span class="kpi-change ' + (isUp ? 'up' : 'down') + '">' + (isUp ? '▲' : '▼') + ' ' + (isUp ? '+' : '') + it.chg + '%</span>';
-        }
-        card.innerHTML =
-          '<div class="kpi-label">' + it.label + '</div>' +
-          '<div class="kpi-value">' + it.fmt(it.val) + '</div>' +
-          '<div class="kpi-footer">' + chg + '<span class="kpi-sub">vs prior period</span></div>';
-        targetEl.appendChild(card);
-      });
+    setCardHeader('chart-prod-area', 'Total Production vs. Planted Area', 'Dual Axis');
+    if (dq.sell_consume_duplicated) {
+      setCardHeader('chart-paddy-split', 'Production Disposition: Purchased vs Seed vs Retained', 'Verified');
+    } else {
+      setCardHeader('chart-paddy-split', 'Paddy Allocation: Sell vs Consume vs Seed', 'Stacked');
     }
+    setCardHeader('chart-top-villages-prod', 'Top 20 Villages by Total Production (MT)', periodLbl);
 
-    // Charts
     Charts.renderProdArea('chart-prod-area', trend);
     Charts.renderYieldBySite('chart-yield-site', siteYearData, Array.from(state.years).sort());
-    Charts.renderPaddySplit('chart-paddy-split', trend);
+    Charts.renderPaddySplit('chart-paddy-split', trend, !!dq.sell_consume_duplicated);
     Charts.renderThreshingMethod('chart-threshing-method', trend);
     Charts.renderTopVillagesProd('chart-top-villages-prod', vills);
   }
@@ -230,34 +270,15 @@ var Views = (function () {
     var trend = Data.getAggYearly(state);
     var siteYearData = Data.getSiteYearData(state);
     var varYear = Data.getVarietyYear(state);
+    var subLbl = kpis.prev_year ? (kpis.year + ' vs ' + kpis.prev_year) : ('Year ' + kpis.year);
 
-    if (document.getElementById('kpi-market')) {
-      var targetEl = document.getElementById('kpi-market');
-      targetEl.innerHTML = '';
+    renderKPICards(document.getElementById('kpi-market'), [
+      { val: kpis.purch_riel.val, chg: kpis.purch_riel.chg, label: 'Net Farmer Payout (' + kpis.year + ')', fmt: Data.rielFmt, cls: 'gold', sub: subLbl },
+      { val: kpis.purch_kg.val,   chg: kpis.purch_kg.chg,   label: 'Volume Purchased', fmt: Data.kgFmt, cls: 'green', sub: subLbl },
+      { val: kpis.avg_price.val,  chg: kpis.avg_price.chg,  label: 'Avg Gross Unit Price', fmt: function (n) { return Data.numFmt(n) + ' KHR/Kg'; }, cls: 'teal', sub: subLbl },
+      { val: kpis.capture_rate.val, chg: kpis.capture_rate.chg, isPoints: true, label: 'Market Capture Rate', fmt: Data.pctFmt, cls: 'blue', sub: 'Purchased / Produced' },
+    ]);
 
-      var items = [
-        { val: kpis.purch_riel ? kpis.purch_riel.val : 0, chg: kpis.purch_riel ? kpis.purch_riel.chg : null, label: 'Total Revenue Paid', fmt: Data.rielFmt, cls: 'gold' },
-        { val: kpis.purch_kg ? kpis.purch_kg.val : 0, chg: kpis.purch_kg ? kpis.purch_kg.chg : null, label: 'Volume Purchased', fmt: Data.kgFmt, cls: 'green' },
-        { val: kpis.avg_price ? kpis.avg_price.val : 0, chg: kpis.avg_price ? kpis.avg_price.chg : null, label: 'Avg Unit Price', fmt: function (n) { return Data.rielFmt(n) + '/Kg'; }, cls: 'teal' }
-      ];
-
-      items.forEach(function (it) {
-        var card = document.createElement('div');
-        card.className = 'kpi-card ' + it.cls;
-        var chg = '';
-        if (it.chg !== null && it.chg !== undefined) {
-          var isUp = it.chg >= 0;
-          chg = '<span class="kpi-change ' + (isUp ? 'up' : 'down') + '">' + (isUp ? '▲' : '▼') + ' ' + (isUp ? '+' : '') + it.chg + '%</span>';
-        }
-        card.innerHTML =
-          '<div class="kpi-label">' + it.label + '</div>' +
-          '<div class="kpi-value">' + it.fmt(it.val) + '</div>' +
-          '<div class="kpi-footer">' + chg + '<span class="kpi-sub">vs prior period</span></div>';
-        targetEl.appendChild(card);
-      });
-    }
-
-    // Charts
     Charts.renderMarketTrend('chart-market-trend', trend);
     Charts.renderPriceTrend('chart-price-trend', trend);
     Charts.renderRevenueBySite('chart-revenue-site', siteYearData, Array.from(state.years).sort());
@@ -267,40 +288,42 @@ var Views = (function () {
   // ── Quality Tab ──────────────────────────────────────────────
   function updateQuality(state) {
     var qData = Data.getQualityByYear(state);
+    var periodLbl = formatPeriodRange(state);
 
-    if (document.getElementById('kpi-quality')) {
-      var targetEl = document.getElementById('kpi-quality');
-      targetEl.innerHTML = '';
+    // Exact record-weighted aggregation across selected years
+    var moistSum = 0, moistN = 0, goodSum = 0, goodN = 0;
+    var gradeACnt = 0, gradedTotal = 0, records = 0;
 
-      var moists = [], good = [], broken = [], records = 0;
-      Object.values(qData).forEach(function (d) {
-        if (d.avg_moisture) moists.push(d.avg_moisture);
-        if (d.avg_good_grain) good.push(d.avg_good_grain);
-        if (d.avg_broken_grain) broken.push(d.avg_broken_grain);
-        records += d.total_records || 0;
+    Object.values(qData).forEach(function (d) {
+      records += d.total_records || 0;
+      if (d._acc) {
+        moistSum += d._acc.moist_sum || 0; moistN += d._acc.moist_n || 0;
+        goodSum  += d._acc.good_sum || 0;  goodN  += d._acc.good_n || 0;
+      } else {
+        if (d.avg_moisture != null) { moistSum += d.avg_moisture; moistN++; }
+        if (d.avg_good_grain != null) { goodSum += d.avg_good_grain; goodN++; }
+      }
+      var g = d.grades || {};
+      Object.keys(g).forEach(function (k) {
+        if (k === 'Unknown' || k === 'Ungraded') return;
+        gradedTotal += g[k];
+        if (k === 'A1' || k === 'A2' || k === 'A') gradeACnt += g[k];
       });
+    });
 
-      var avgMoist = moists.length ? moists.reduce(function (a, b) { return a + b; }, 0) / moists.length : 0;
-      var avgGood  = good.length ? good.reduce(function (a, b) { return a + b; }, 0) / good.length : 0;
+    var avgGood  = goodN  ? (goodSum / goodN)   : null;
+    var avgMoist = moistN ? (moistSum / moistN) : null;
+    var gradeAPct = gradedTotal ? (gradeACnt / gradedTotal * 100) : null;
 
-      var items = [
-        { val: avgGood, label: 'Average Good Grain %', fmt: function (n) { return Data.numFmt(n, 1) + '%'; }, cls: 'green' },
-        { val: avgMoist, label: 'Average Moisture Content', fmt: function (n) { return Data.numFmt(n, 1) + '%'; }, cls: 'blue' },
-        { val: records, label: 'Grading Records Analyzed', fmt: Data.numFmt, cls: 'teal' }
-      ];
+    renderKPICards(document.getElementById('kpi-quality'), [
+      { val: avgGood,   chg: null, badgeText: 'Weighted', label: 'Average Good Grain %',    fmt: Data.pctFmt, cls: 'green', sub: goodN.toLocaleString() + ' measured lots' },
+      { val: avgMoist,  chg: null, badgeText: 'Target ≤14%', label: 'Average Moisture',     fmt: Data.pctFmt, cls: 'blue',  sub: moistN.toLocaleString() + ' tested lots' },
+      { val: gradeAPct, chg: null, badgeText: 'A1 + A2 + A', label: 'Grade A Share',        fmt: Data.pctFmt, cls: 'gold',  sub: gradedTotal.toLocaleString() + ' graded lots' },
+      { val: records,   chg: null, badgeText: periodLbl,     label: 'Grading Records',      fmt: Data.numFmt, cls: 'teal',  sub: 'Across active selection' },
+    ]);
 
-      items.forEach(function (it) {
-        var card = document.createElement('div');
-        card.className = 'kpi-card ' + it.cls;
-        card.innerHTML =
-          '<div class="kpi-label">' + it.label + '</div>' +
-          '<div class="kpi-value">' + it.fmt(it.val) + '</div>' +
-          '<div class="kpi-footer"><span class="kpi-change flat">Overall</span><span class="kpi-sub">across active selection</span></div>';
-        targetEl.appendChild(card);
-      });
-    }
+    setCardHeader('chart-color-dist', null, periodLbl);
 
-    // Charts
     Charts.renderGradeDist('chart-grade-dist', qData);
     Charts.renderQualityTrend('chart-quality-trend', qData);
     Charts.renderMoisture('chart-moisture', qData);
@@ -312,38 +335,21 @@ var Views = (function () {
   function updateLand(state) {
     var kpis = Data.getKPIs(state);
     var trend = Data.getAggYearly(state);
+    var subLbl = kpis.prev_year ? (kpis.year + ' vs ' + kpis.prev_year) : ('Year ' + kpis.year);
+    var dq = Data.getDataQuality();
 
-    if (document.getElementById('kpi-land')) {
-      var targetEl = document.getElementById('kpi-land');
-      targetEl.innerHTML = '';
+    renderKPICards(document.getElementById('kpi-land'), [
+      { val: kpis.area_ha.val,         chg: kpis.area_ha.chg,         label: 'Total Farmland (' + kpis.year + ')', fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'green',  sub: subLbl },
+      { val: kpis.planted_area_ha.val, chg: kpis.planted_area_ha.chg, label: 'Planted Area',   fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'blue',   sub: subLbl },
+      { val: kpis.fallow_area_ha.val,  chg: kpis.fallow_area_ha.chg,  label: 'Fallow Area',    fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'gold',   sub: subLbl },
+      { val: kpis.other_area_ha.val,   chg: kpis.other_area_ha.chg,   label: 'Other Area',     fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'purple', sub: subLbl },
+      { val: kpis.farmers.val,         chg: kpis.farmers.chg,         label: 'Inspected Farmers', fmt: Data.numFmt, cls: 'teal', sub: subLbl },
+    ]);
 
-      var items = [
-        { val: kpis.area_ha ? kpis.area_ha.val : 0, chg: kpis.area_ha ? kpis.area_ha.chg : null, label: 'Total Farmland Area', fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'green' },
-        { val: kpis.planted_area_ha ? kpis.planted_area_ha.val : 0, chg: kpis.planted_area_ha ? kpis.planted_area_ha.chg : null, label: 'Planted Area', fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'blue' },
-        { val: kpis.fallow_area_ha ? kpis.fallow_area_ha.val : 0, chg: kpis.fallow_area_ha ? kpis.fallow_area_ha.chg : null, label: 'Fallow Area', fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'gold' },
-        { val: kpis.other_area_ha ? kpis.other_area_ha.val : 0, chg: kpis.other_area_ha ? kpis.other_area_ha.chg : null, label: 'Other Area', fmt: function (n) { return Data.numFmt(n, 1) + ' Ha'; }, cls: 'purple' },
-        { val: kpis.farmers ? kpis.farmers.val : 0, chg: kpis.farmers ? kpis.farmers.chg : null, label: 'Inspected Farmers', fmt: Data.numFmt, cls: 'teal' }
-      ];
+    setCardHeader('chart-land-sit', null, dq.land_survey_start_year ? ('Surveyed ' + dq.land_survey_start_year + '+') : 'Recorded');
 
-      items.forEach(function (it) {
-        var card = document.createElement('div');
-        card.className = 'kpi-card ' + it.cls;
-        var chg = '';
-        if (it.chg !== null && it.chg !== undefined) {
-          var isUp = it.chg >= 0;
-          chg = '<span class="kpi-change ' + (isUp ? 'up' : 'down') + '">' + (isUp ? '▲' : '▼') + ' ' + (isUp ? '+' : '') + it.chg + '%</span>';
-        }
-        card.innerHTML =
-          '<div class="kpi-label">' + it.label + '</div>' +
-          '<div class="kpi-value">' + it.fmt(it.val) + '</div>' +
-          '<div class="kpi-footer">' + chg + '<span class="kpi-sub">vs prior period</span></div>';
-        targetEl.appendChild(card);
-      });
-    }
-
-    // Charts
     Charts.renderAreaTrend('chart-area-trend', trend);
-    Charts.renderCertTrend('chart-cert-trend', trend);
+    Charts.renderCertTrend('chart-cert-trend', trend, state.certs);
     Charts.renderLandSit('chart-land-sit', trend);
     Charts.renderLandOwn('chart-land-own', trend);
     Charts.renderIrrigation('chart-irrigation', trend);
